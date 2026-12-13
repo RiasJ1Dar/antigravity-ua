@@ -157,10 +157,24 @@ def unpack_asar(asar_path, output_dir):
         padding_len = (4 - (json_len % 4)) % 4
         data_base_offset = 16 + json_len + padding_len
 
+        root = os.path.realpath(output_dir)
+
+        def child_path(parent, name):
+            # Names come from the archive header, i.e. from whoever built the
+            # archive. One with a separator, a drive or ".." would land outside
+            # output_dir, so such an archive is refused as a whole.
+            if (not isinstance(name, str) or name in ("", ".", "..")
+                    or any(ch in name for ch in ("/", "\\", ":", "\0"))):
+                raise ValueError(f"[ASAR] unsafe entry name in header: {name!r}")
+            path = os.path.join(parent, name)
+            if os.path.commonpath([root, os.path.realpath(path)]) != root:
+                raise ValueError(f"[ASAR] entry escapes output directory: {name!r}")
+            return path
+
         def extract_node(node, current_path):
             if "files" in node:
                 for name, child in node["files"].items():
-                    extract_node(child, os.path.join(current_path, name))
+                    extract_node(child, child_path(current_path, name))
             else:
                 if node.get("unpacked"):
                     return
